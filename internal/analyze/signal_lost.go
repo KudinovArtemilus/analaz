@@ -114,10 +114,10 @@ const LostBreak = 3
 // zeroSince — начало последней серии нулей. Её не прерывают NaN, циклы из повреждённых
 // .shp (shp_damaged > 0) и одиночные ненулевые значения (меньше LostBreak подряд).
 func zeroSince(prod *Dataset, col string) (time.Time, bool) {
-	x, dmg := prod.Col(col), prod.Col("shp_damaged")
+	x, dmg := prod.Col(col), DamagedMask(prod)
 	start, run := len(x), 0
 	for i := len(x) - 1; i >= 0; i-- {
-		if x[i] != x[i] || dmg != nil && dmg[i] > 0 {
+		if x[i] != x[i] || dmg != nil && dmg[i] {
 			continue
 		}
 		if x[i] != 0 {

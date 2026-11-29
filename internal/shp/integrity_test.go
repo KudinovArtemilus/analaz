@@ -104,6 +104,9 @@ func TestTruncatedTail(t *testing.T) {
 	if f.Damage == nil || f.Damage.TailBytes != testRec-5 || f.NumSamples() != 1999 {
 		t.Fatalf("ждали неполную запись в конце: %v, отсчётов %d", f.Damage, f.NumSamples())
 	}
+	if f.Damage.Serious() { // хвост меньше записи — данные целы, это не повреждение (пресс 5 на 5 мс)
+		t.Error("неполная запись в конце считается повреждением")
+	}
 	checkAligned(t, f)
 }
 

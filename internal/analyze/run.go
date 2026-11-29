@@ -80,9 +80,9 @@ func Run(d *Dataset, o Options) (*Result, error) {
 			return nil, fmt.Errorf("нет циклов %s — %s", o.Op, RegimeLabel(o.Regime))
 		}
 	}
-	if dm := d.Col("shp_damaged"); dm != nil {
-		for i, v := range dm {
-			if v > 0 {
+	if dm := DamagedMask(d); dm != nil {
+		for i, bad := range dm {
+			if bad {
 				r.DamagedF = append(r.DamagedF, d.File[i])
 			}
 		}

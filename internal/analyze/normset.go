@@ -222,12 +222,35 @@ func ParseWhen(s string) (time.Time, error) {
 // мусор вроде «давление 175489 бар» или «счётчик ходов 261112», и он портит норму, медианы
 // и диагноз. В Python такой проверки нет. Возвращает данные и сколько циклов убрано.
 func DropDamaged(d *Dataset) (*Dataset, int) {
-	dm := d.Col("shp_damaged")
+	dm := DamagedMask(d)
 	if dm == nil {
 		return d, 0 // таблица сделана до проверки целостности
 	}
-	out := d.Where(func(i int) bool { return !(dm[i] > 0) })
+	out := d.Where(func(i int) bool { return !dm[i] })
 	return out, d.Len() - out.Len()
+}
+
+// DamagedMask — циклы из по-настоящему повреждённых .shp (nil — в таблице нет проверки целостности).
+//
+// Раньше shp_damaged ставился и за неполную запись в конце файла (меньше одной записи,
+// данные целы) — так помечены почти все циклы пресса 5 на шаге 5 мс. Чтобы не пересчитывать
+// таблицы, повреждение берём из подробных колонок: съехавшие записи (shp_breaks) или
+// отброшенный остаток (shp_truncated). Если подробных колонок нет — по shp_damaged, как раньше.
+func DamagedMask(d *Dataset) []bool {
+	dm := d.Col("shp_damaged")
+	if dm == nil {
+		return nil
+	}
+	br, tr := d.Col("shp_breaks"), d.Col("shp_truncated")
+	out := make([]bool, len(dm))
+	for i := range dm {
+		if br == nil || tr == nil {
+			out[i] = dm[i] > 0
+		} else {
+			out[i] = br[i] > 0 || tr[i] > 0
+		}
+	}
+	return out
 }
 
 // Пороги «мусорного» цикла. Мусор — это значения, которые ФИЗИЧЕСКИ невозможны:
