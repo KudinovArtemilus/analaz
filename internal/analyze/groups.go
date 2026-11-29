@@ -80,8 +80,9 @@ func servos(suffix string) []string {
 // в реальных единицах (Val) и она же в σ от нормы (Z). Интервалы — r.Bins.Starts.
 type GroupSeries struct {
 	Group
-	Val [][]float64 // [признак][интервал]
-	Z   [][]float64
+	Val  [][]float64 // [признак][интервал]
+	Z    [][]float64
+	Flat []bool // признак не меняется ни в одном цикле (дренаж MD5 = 0): нормы у него нет, Z — NaN
 }
 
 // GroupData — группы, у которых есть хоть один признак с данными
@@ -92,7 +93,20 @@ func (r *Result) GroupData() []GroupSeries {
 		gs := GroupSeries{Group: Group{Title: g.Title, Note: g.Note}}
 		for _, f := range g.Feats {
 			j := slices.Index(r.Cols.Eng, f) // Bins.Med и Norms: сначала eng, потом raw
-			if j < 0 || !anyFinite(r.Bins.Med[j]) {
+			if j < 0 {
+				// Признак не попал в анализ, потому что не меняется (SelectColumns отбрасывает
+				// постоянные): дренаж MD5 ровно 0 — мёртвый датчик или обрыв. Именно его и надо
+				// видеть рядом с соседями, поэтому линию рисуем — по значениям, без σ.
+				if val := r.flatSeries(f); val != nil {
+					z := make([]float64, len(val))
+					for b := range z {
+						z[b] = math.NaN()
+					}
+					gs.Feats, gs.Val, gs.Z, gs.Flat = append(gs.Feats, f), append(gs.Val, val), append(gs.Z, z), append(gs.Flat, true)
+				}
+				continue
+			}
+			if !anyFinite(r.Bins.Med[j]) {
 				continue
 			}
 			val := r.Bins.Med[j]
@@ -103,12 +117,26 @@ func (r *Result) GroupData() []GroupSeries {
 			gs.Feats = append(gs.Feats, f)
 			gs.Val = append(gs.Val, val)
 			gs.Z = append(gs.Z, z)
+			gs.Flat = append(gs.Flat, false)
 		}
 		if len(gs.Feats) > 0 {
 			out = append(out, gs)
 		}
 	}
 	return out
+}
+
+// flatSeries — медианы по интервалам r.Bins для признака, которого нет в анализе
+// (nil — признака нет в таблице или у него нет значений).
+func (r *Result) flatSeries(f string) []float64 {
+	if r.Bins == nil || r.Prod == nil || !anyFinite(r.Prod.Col(f)) {
+		return nil
+	}
+	b := Resample(r.Prod, []string{f})
+	if len(b.Starts) != len(r.Bins.Starts) || !anyFinite(b.Med[0]) {
+		return nil
+	}
+	return b.Med[0]
 }
 
 func anyFinite(x []float64) bool {

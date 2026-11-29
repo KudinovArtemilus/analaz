@@ -672,7 +672,11 @@ func (s *Server) analysisGroups(w http.ResponseWriter, r *http.Request) {
 			if math.Abs(last) > 3 {
 				gj.Out++
 			}
-			gj.Feats = append(gj.Feats, groupFeatJSON{Feature: f, Name: analyze.Short(s.human(f)),
+			name := analyze.Short(s.human(f))
+			if g.Flat[k] { // не меняется ни в одном цикле: нормы нет, линия только слева
+				name += " — не меняется (нет сигнала?)"
+			}
+			gj.Feats = append(gj.Feats, groupFeatJSON{Feature: f, Name: name,
 				Val: toNum(g.Val[k]), Z: toNum(g.Z[k]), Last: num(last)})
 		}
 		out.Groups = append(out.Groups, gj)

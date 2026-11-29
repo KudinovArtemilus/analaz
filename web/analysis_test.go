@@ -105,13 +105,15 @@ func TestAnalysisAPI(t *testing.T) {
 	}
 	var gr groupsJSON
 	get(t, h, "/api/analysis/OP1/groups", 200, &gr)
-	// MD5 в синтетике — мёртвый датчик (всегда 0): постоянный признак отбрасывается ещё
-	// при выборе колонок (как в Python), поэтому линий 5, а MD5 — в карточке «Сигнал пропал»
-	if len(gr.Groups) == 0 || gr.Groups[0].Title != "Дренаж корпусов насосов MD1–MD6" || len(gr.Groups[0].Feats) != 5 ||
+	// MD5 в синтетике — мёртвый датчик (всегда 0): в анализ постоянный признак не попадает
+	// (как в Python), но в группе его линия есть — рядом с соседями видно, что он мёртв
+	if len(gr.Groups) == 0 || gr.Groups[0].Title != "Дренаж корпусов насосов MD1–MD6" || len(gr.Groups[0].Feats) != 6 ||
 		len(gr.Groups[0].Feats[0].Val) != len(gr.Bins) || len(gr.Groups[0].Feats[0].Z) != len(gr.Bins) {
 		t.Errorf("группы: %.300v", gr)
-	} else if n := gr.Groups[0].Feats[4].Name; !strings.Contains(n, "MD6") {
+	} else if n := gr.Groups[0].Feats[5].Name; !strings.Contains(n, "MD6") {
 		t.Errorf("подпись дренажа MD6: %q", n)
+	} else if n := gr.Groups[0].Feats[4].Name; !strings.Contains(n, "MD5") || !strings.Contains(n, "не меняется") {
+		t.Errorf("подпись мёртвого дренажа MD5: %q", n)
 	}
 	var pre preStopsJSON
 	get(t, h, "/api/analysis/OP1/prestops", 200, &pre)
