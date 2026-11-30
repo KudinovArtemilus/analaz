@@ -17,7 +17,16 @@ type Group struct {
 
 // Groups — перенос GROUPS из charts.py (порядок и тексты те же), потом группы КПС.
 // Группы без данных GroupData пропускает: у пресса не видно групп КПС, и наоборот.
-var Groups = append(pressGroups, kpsGroups()...)
+var Groups = append(append(pressGroups, press5Groups...), kpsGroups()...)
+
+// press5Groups — узлы, которые есть только у пресса 5 (с версии признаков 2); в charts.py их нет.
+var press5Groups = []Group{
+	// 1,00 — узел едет ровно как задано; у каждого узла свой обычный уровень, важен уход от него
+	{"Пресс 5: скорость факт / задание", "Падение = узел не держит заданную скорость: насос, клапан, утечки.",
+		[]string{"slide_up_speed_ratio", "bej_down_speed_ratio", "bej_up_speed_ratio", "scu_speed_ratio"}},
+	{"Пресс 5: аккумулятор подушки", "Минимум падает = азот/заряд; зарядка дольше = насос зарядки слабеет.",
+		[]string{"scu_accu_min", "scu_accu_max"}},
+}
 
 var pressGroups = []Group{
 	{"Дренаж корпусов насосов MD1–MD6", "Главный индикатор износа аксиально-поршневых насосов: рост = внутренние утечки.",
