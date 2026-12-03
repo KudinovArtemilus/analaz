@@ -63,6 +63,18 @@ func TestReportPage(t *testing.T) {
 		i := strings.Index(b, "Работа и простои")
 		t.Errorf("работа/простои: %.600s", b[i:])
 	}
+	// дискретные: в 01–02.11 (циклы 0–39) всё как обычно; за 01–05.11 — выпавший шаг и дребезг
+	if strings.Contains(b, "Дискретные сигналы вели себя") {
+		t.Error("01–02.11: дискретных отклонений нет, а раздел есть")
+	}
+	b5 := strings.Join(strings.Fields(page(s.Handler(), "/report?p=custom&from=2026-11-01&to=2026-11-05")), " ")
+	for _, want := range []string{"Дискретные сигналы вели себя не как обычно", "2 цикла (2.5% циклов периода): slide down — обычно 1 раз, было ни разу — 2 цикла",
+		"1 цикл (1.2% циклов периода), <b>дребезг</b>: contact — обычно ни разу, было 12 раз — 1 цикл"} {
+		if !strings.Contains(b5, want) {
+			i := strings.Index(b5, "Дискретные")
+			t.Errorf("отчёт 01–05.11: нет %q\n%.900s", want, b5[max(0, i):])
+		}
+	}
 	if b := page(s.Handler(), "/report?p=day&d=2026-13-01"); !strings.Contains(b, "ждали ГГГГ-ММ-ДД") {
 		t.Error("неверная дата — нет ошибки на странице")
 	}

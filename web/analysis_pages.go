@@ -254,6 +254,7 @@ func (s *Server) analysisPage(w http.ResponseWriter, r *http.Request) {
 	data["S"], data["Bad"], data["OK"] = sum, bad, ok
 	data["Anoms"], data["AnomTotal"], data["Trends"] = anoms, len(res.Order), trends
 	data["Days"], data["First"] = dayList, first
+	data["Digital"] = s.digViews(res, nil, digMaxFindings) // дискретные сигналы не как обычно
 
 	// 6.2а — то, что анализ уже посчитал, но страница не показывала
 	n := res.Prod.Len()

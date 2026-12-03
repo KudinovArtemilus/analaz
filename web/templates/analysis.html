@@ -83,6 +83,7 @@
             <div class="cnt{{if .Counts.Warn}} st-warn{{end}}"><b>{{.Counts.Warn}}</b>наблюдать</div>
             <div class="cnt"><b>{{.Counts.OK}}</b>в норме</div>
             <div class="cnt{{if .Lost}} st-alarm{{end}}"><b>{{len .Lost}}</b>сигнал пропал</div>
+            <div class="cnt{{if $.Digital}} st-warn{{end}}"><b>{{len $.Digital}}</b>дискретные не как обычно</div>
             <div class="cnt"><b>{{.Anomalies}}</b>аномальных циклов</div>
             <div class="cnt"><b>{{.Trends}}</b>трендов</div>
         </section>
@@ -286,6 +287,28 @@
                             однотипные каналы работают — проверить датчик, кабель, канал ПЛК</div>
                         <a class="small" hx-get="/analysis/chart?op={{$op}}&f={{.Feature}}" hx-target="#an-chart"
                             href="#an-chart">график</a>
+                    </div>{{end}}
+                </section>
+                {{end}}
+
+                {{with .Digital}}
+                <!-- Дискретные сигналы: в автомате каждый включается одинаковое число раз за цикл. -->
+                <section class="card dig">
+                    <h3>Дискретные сигналы: не как обычно</h3>
+                    <p class="muted small">В автомате станок повторяет одну последовательность: у сигнала обычно
+                        одно и то же число включений за цикл (так в 95% рабочих циклов и чаще). Здесь — циклы, где
+                        было иначе. Сигналы, которые «выпали» в одних и тех же циклах, собраны вместе: обычно это
+                        один шаг программы. «Дребезг» — включался на 5 раз и больше сверх обычного (контакт,
+                        датчик, кабель).</p>
+                    {{range .}}<div class="row">
+                        <b>{{.CyclesText}}</b> <span class="muted small">({{printf "%.1f" .Pct}}% рабочих) ·
+                            {{.First}}{{if ne .First .Last}} — {{.Last}}{{end}}</span>
+                        {{if .Chatter}}<span class="tag st-warn">дребезг</span>{{end}}
+                        {{with .Open}}<a class="small" href="/?open={{.}}" target="_blank">последний такой
+                            цикл</a>{{end}}
+                        <ul class="small">{{range .Signals}}<li>{{.Name}}: обычно {{.Usual}}, было {{.Other}}</li>
+                            {{end}}
+                            {{with .More}}<li class="muted">и ещё {{.}} в тех же циклах</li>{{end}}</ul>
                     </div>{{end}}
                 </section>
                 {{end}}

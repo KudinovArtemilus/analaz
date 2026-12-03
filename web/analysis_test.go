@@ -30,6 +30,15 @@ func writeTable(t *testing.T, dir string) string {
 		}
 		f["casedrain_md5_mean"] = 0
 		f["fn_piece"], f["fn_heat"] = float64(100000+i), float64(500+i/10) // номер из имени файла: 10 заготовок на плавку
+		// дискретные: ползун вниз и его клапан — 1 раз за цикл, кроме циклов 40–41 (шаг выпал);
+		// контакт — обычно ни разу, в цикле 60 дребезг 12 раз
+		f["d014_slide_down__rises"], f["d015_12_Y001_valve__rises"], f["d020_contact__rises"] = 1, 1, 0
+		if i == 40 || i == 41 {
+			f["d014_slide_down__rises"], f["d015_12_Y001_valve__rises"] = 0, 0
+		}
+		if i == 60 {
+			f["d020_contact__rises"] = 12
+		}
 		tm := t0.Add(time.Duration(i) * 72 * time.Minute).Format("2006-01-02 15:04:05")
 		tb.Add(fmt.Sprintf(`D:\shp\c%03d_OP1.shp`, i), "OP1", tm, f)
 	}
@@ -208,6 +217,16 @@ func TestAnalysisPages(t *testing.T) {
 	for _, want := range []string{"Пресс OP1", "Сигнал пропал", "Давление дренажа корпуса MD5", "Отчёт за сутки", "</html>"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("страница анализа: нет %q", want)
+		}
+	}
+	// дискретные: шаг выпал в циклах 40–41 (два сигнала вместе), дребезг контакта в цикле 60
+	sq := strings.Join(strings.Fields(b), " ")
+	for _, want := range []string{"Дискретные сигналы: не как обычно", "<b>2</b>дискретные не как обычно",
+		"<b>2 цикла</b>", "slide down: обычно 1 раз, было ни разу — 2 цикла", "12 Y001 valve: обычно 1 раз",
+		"дребезг", "contact: обычно ни разу, было 12 раз — 1 цикл"} {
+		if !strings.Contains(sq, want) {
+			i := strings.Index(sq, "Дискретные сигналы")
+			t.Errorf("дискретные: нет %q\n%.1200s", want, sq[max(0, i):])
 		}
 	}
 	// К4б: регистратор молчит с 04.11 22:48 — журнал говорит об этом первой строкой

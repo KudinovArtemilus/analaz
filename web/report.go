@@ -109,6 +109,7 @@ type reportMachine struct {
 	OK, Warn, Alarm         int
 	Units                   []reportUnit // проблема и «наблюдать»: то, о чём надо сказать
 	Lost                    []string     // пропавшие сигналы
+	Digital                 []digView    // дискретные сигналы не как обычно — циклы периода
 	Cycles, Prod            int          // за период
 	WorkH, IdleH            float64      // в работе / простой за период, ч
 	Pauses                  []reportGap
@@ -249,6 +250,7 @@ func (s *Server) reportMachine(name, base string, p reportPeriod, now time.Time)
 			m.Lost = append(m.Lost, s.human(l.Feature)+" — с "+l.Since.Format("02.01 15:04"))
 		}
 	}
+	m.Digital = s.digViews(res, func(t time.Time) bool { return !t.Before(p.From) && t.Before(p.To) }, digReportMax)
 	switch {
 	case m.Alarm > 0:
 		m.StatusWord, m.StatusClass = "ПРОБЛЕМА", "alarm"

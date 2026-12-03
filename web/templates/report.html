@@ -100,7 +100,7 @@
         <section class="report-sec">
             <h2>Найденные неисправности и что сделать</h2>
             {{$any := false}}
-            {{range .Machines}}{{if or .Units .Lost}}{{$any = true}}
+            {{range .Machines}}{{if or .Units .Lost .Digital}}{{$any = true}}
             <h3>{{.Name}} · {{.Op}}</h3>
             {{with .Units}}<table class="tbl report-tbl">
                 <tr>
@@ -119,6 +119,12 @@
             {{with .Lost}}<p><b>Пропал сигнал датчика</b> (канал стал ровным нулём, а однотипные работают) — проверить
                 датчик и проводку:</p>
             <ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+            {{with .Digital}}<p><b>Дискретные сигналы вели себя не как обычно</b> (в автомате каждый сигнал
+                включается одинаковое число раз за цикл; здесь — циклы периода, где было иначе):</p>
+            <ul>{{range .}}<li>{{.CyclesText}} ({{printf "%.1f" .Pct}}% циклов периода){{if .Chatter}},
+                    <b>дребезг</b>{{end}}: {{range $i, $s := .Signals}}{{if $i}}; {{end}}{{$s.Name}} — обычно
+                    {{$s.Usual}}, было {{$s.Other}}{{end}}{{with .More}}; и ещё {{.}}{{end}}
+                </li>{{end}}</ul>{{end}}
             {{end}}{{end}}
             {{if not $any}}<p>Неисправностей не найдено.</p>{{end}}
         </section>
