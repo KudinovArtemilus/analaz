@@ -46,6 +46,7 @@
             <section class="card">
                 <h3>{{.Op}}</h3>
                 {{with .Err}}<div class="error small">{{.}}</div>{{end}}
+                {{with .Note}}<div class="muted small">{{.}}</div>{{end}}
                 {{range .Cycles}}
                 <div class="piece-cycle">
                     <div><b>{{.Time}}</b> {{with .Open}}<a href="{{.}}" target="_blank">открыть цикл</a>{{end}} <span
@@ -81,10 +82,10 @@
                         2σ, красным — больше 4σ</div>
                     {{end}}
                 </div>
-                {{else}}
+                {{else}}{{if not .Note}}
                 <div class="muted small">На {{.Op}} цикла этой заготовки в таблице признаков нет{{if $.H}}{{else}}
                     (таблица может быть выборкой — каждый N-й цикл){{end}}.</div>
-                {{end}}
+                {{end}}{{end}}
             </section>
             {{end}}
         </div>

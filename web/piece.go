@@ -20,6 +20,7 @@ type pieceOpView struct {
 	Op     string
 	Cycles []pieceCycleView
 	Err    string
+	Note   string // у операции нет номеров заготовок (пресс 5): как искали цикл по времени
 }
 
 type pieceCycleView struct {
@@ -86,6 +87,11 @@ func (s *Server) piecePage(w http.ResponseWriter, r *http.Request) {
 	if nStr != "" {
 		var views []pieceOpView
 		heat := -1
+		// последний найденный по номеру цикл заготовки и таблица его операции — для связи по
+		// времени со следующей операцией, у которой номеров нет (пресс 5 после КПС)
+		var prevAt time.Time
+		var prevRes *analyze.Result
+		prevOp := ""
 		for _, op := range ops {
 			v := pieceOpView{Op: op}
 			res, err := s.an.get(op)
@@ -94,9 +100,15 @@ func (s *Server) piecePage(w http.ResponseWriter, r *http.Request) {
 				views = append(views, v)
 				continue
 			}
+			if !res.HasPieces() {
+				v.Note, v.Cycles = s.pieceByTime(op, res, prevOp, prevAt, prevRes)
+				views = append(views, v)
+				continue
+			}
 			for _, c := range res.Piece(n) {
 				v.Cycles = append(v.Cycles, s.pieceCycle(c))
 				heat = c.Heat
+				prevAt, prevRes, prevOp = c.Time, res, op
 			}
 			views = append(views, v)
 		}
@@ -106,6 +118,34 @@ func (s *Server) piecePage(w http.ResponseWriter, r *http.Request) {
 		data["HeatRows"] = s.heatRows(ops, h)
 	}
 	s.render(w, "piece.html", data)
+}
+
+// pieceByTime — цикл заготовки на операции без номеров (пресс 5): по времени после её цикла
+// на предыдущей операции (analyze.PieceByTime). Текст — что и как искали.
+func (s *Server) pieceByTime(op string, res *analyze.Result, prevOp string, at time.Time, prev *analyze.Result) (string, []pieceCycleView) {
+	const noNum = "в записях этой операции номера заготовки нет (регистратор пишет кольцо без номера в имени файла)"
+	if prev == nil {
+		return noNum + "; связать по времени не с чем — на предыдущих операциях цикла этой заготовки нет.", nil
+	}
+	c, lag, ok := res.PieceByTime(at, prev.All.Times)
+	if lag == 0 {
+		return noNum + fmt.Sprintf("; связать по времени с %s нельзя — мало пар циклов, чтобы узнать обычный интервал.", prevOp), nil
+	}
+	if !ok {
+		return noNum + fmt.Sprintf("; по времени не найден: после её цикла на %s (%s) через обычные %s цикла %s нет — заготовку могли снять с линии, или цикл не записан.",
+			prevOp, at.Format("02.01 15:04:05"), durText(lag), op), nil
+	}
+	return noNum + fmt.Sprintf(". Цикл найден по времени: через %s после её цикла на %s (обычный интервал %s → %s — %s).",
+		durText(c.Time.Sub(at)), prevOp, prevOp, op, durText(lag)), []pieceCycleView{s.pieceCycle(c)}
+}
+
+// durText — «57 с», «2 мин 27 с».
+func durText(d time.Duration) string {
+	sec := int(d.Round(time.Second).Seconds())
+	if sec < 60 {
+		return fmt.Sprintf("%d с", sec)
+	}
+	return fmt.Sprintf("%d мин %d с", sec/60, sec%60)
 }
 
 func (s *Server) pieceCycle(c analyze.PieceCycle) pieceCycleView {

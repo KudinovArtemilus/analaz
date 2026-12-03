@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/KudinovArtemilus/press-go/internal/shp"
 )
 
 // fake — «файл кольца»: заголовок с временем начала (FILETIME) и немного данных.
@@ -84,7 +86,8 @@ func TestCaptureBadFile(t *testing.T) {
 	os.WriteFile(filepath.Join(src, "old01.shp"), []byte{1, 2, 3}, 0o644)
 	// файлы с временем в имени — не кольцо, их читает обычный путь
 	os.WriteFile(filepath.Join(src, "26.1.2_OP4_20261120_170000.shp"), make([]byte, 100), 0o644)
-	c := &Capture{Src: src, Dst: dst, Op: "OP4"}
+	later := func() time.Time { return time.Now().Add(time.Hour) } // файлы «давно дописаны»
+	c := &Capture{Src: src, Dst: dst, Op: "OP4", Now: later}
 	r, err := c.Run()
 	if err != nil || r.New != 0 || len(r.Errors) != 1 {
 		t.Fatalf("%+v %v", r, err)
@@ -125,5 +128,64 @@ func TestPrune(t *testing.T) {
 		if _, err := os.Stat(p); err != nil {
 			t.Errorf("удалён %s — а не должен", p)
 		}
+	}
+}
+
+// Пресс 5 на 5 мс: old01 появляется и ещё десятки секунд дописывается. Свежий файл не трогаем,
+// недописанный (неполная последняя запись) ждём, а копию, снятую раньше с недописанного, заменяем полной.
+func TestCaptureWriting(t *testing.T) {
+	src, dst := t.TempDir(), t.TempDir()
+	const ticks1601to1970 = 116444736000000000
+	start := time.Date(2026, 12, 3, 4, 0, 0, 0, time.UTC)
+	ft := uint64(start.UnixNano()/100 + ticks1601to1970)
+	full := shp.Synthetic([]string{"Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7", "Y8"}, []string{"a", "b"}, 200, ft)
+	recLen := 4 + 1 + 4*2
+	part := full[:len(full)-50*recLen-3] // дописано 150 записей и кусок следующей
+	p := filepath.Join(src, "old01.shp")
+	now := time.Date(2026, 12, 3, 4, 2, 0, 0, time.UTC)
+	c := &Capture{Src: src, Dst: dst, Op: "OP4", Now: func() time.Time { return now }}
+	copyPath := Path(dst, "OP4", start, time.UTC)
+
+	// только что изменён — не трогаем
+	os.WriteFile(p, part, 0o644)
+	os.Chtimes(p, now.Add(-5*time.Second), now.Add(-5*time.Second))
+	if r, _ := c.Run(); r.Young != 1 || r.New != 0 {
+		t.Fatalf("свежий файл: %+v", r)
+	}
+	// 30 с без изменений, но последняя запись неполная — ещё ждём
+	os.Chtimes(p, now.Add(-30*time.Second), now.Add(-30*time.Second))
+	if r, _ := c.Run(); r.Young != 1 || r.New != 0 {
+		t.Fatalf("недописанный файл: %+v", r)
+	}
+	if _, err := os.Stat(copyPath); err == nil {
+		t.Fatal("с недописанного файла снята копия")
+	}
+	// дописан — копируем целиком
+	os.WriteFile(p, full, 0o644)
+	os.Chtimes(p, now.Add(-30*time.Second), now.Add(-30*time.Second))
+	if r, _ := c.Run(); r.New != 1 {
+		t.Fatalf("дописанный файл: %+v", r)
+	}
+	if st, _ := os.Stat(copyPath); st == nil || st.Size() != int64(len(full)) {
+		t.Fatalf("копия: %v", st)
+	}
+
+	// копия, снятая старой версией программы с недописанного файла, — заменяется полной
+	os.WriteFile(copyPath, part, 0o644)
+	c2 := &Capture{Src: src, Dst: dst, Op: "OP4", Now: func() time.Time { return now }}
+	if r, _ := c2.Run(); r.Updated != 1 || r.New != 0 {
+		t.Fatalf("замена короткой копии: %+v", r)
+	}
+	if st, _ := os.Stat(copyPath); st.Size() != int64(len(full)) {
+		t.Errorf("после замены копия %d байт, ждали %d", st.Size(), len(full))
+	}
+	// недописанный, но давно (дольше IncompleteWait) — копируем как есть: регистратор так и оставил
+	src2, dst2 := t.TempDir(), t.TempDir()
+	p2 := filepath.Join(src2, "old01.shp")
+	os.WriteFile(p2, part, 0o644)
+	os.Chtimes(p2, now.Add(-IncompleteWait-time.Minute), now.Add(-IncompleteWait-time.Minute))
+	c3 := &Capture{Src: src2, Dst: dst2, Op: "OP4", Now: func() time.Time { return now }}
+	if r, _ := c3.Run(); r.New != 1 {
+		t.Errorf("давний недописанный: %+v", r)
 	}
 }

@@ -80,6 +80,10 @@ func (rr *ringRunner) Run(now time.Time) {
 				copied += res.New
 				log.Printf("кольцо %s: скопировано новых циклов %d (папка %s)", p.Name, res.New, src)
 			}
+			if res.Updated > 0 { // копия была снята с недописанного файла (до исправления 03.12.2026)
+				copied += res.Updated
+				log.Printf("кольцо %s: заменено неполных копий полными %d", p.Name, res.Updated)
+			}
 			bad = append(bad, res.Errors...)
 			if prune {
 				if n, err := ring.Prune(dst, c.Archive.RingKeep(), now); err == nil && n > 0 {

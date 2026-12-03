@@ -13,6 +13,13 @@
 // регистратору сдвигать имена, каждый файл читается целиком одним открытием и только один раз:
 // уже виденный файл узнаётся по времени изменения и размеру — при сдвиге они не меняются, меняется
 // лишь имя, так что за проход читается только новый old01.
+//
+// Недописанный файл не копируем. На шаге 5 мс (пресс 5 с 22.11.2026, ~10 МБ на цикл) регистратор
+// дописывает old01.shp ещё десятки секунд после того, как тот появился: копия, снятая сразу,
+// обрывалась на 6–30-й секунде из 85 (без прессования, с «неполной записью в конце»), а когда файл
+// дописывался, копия с тем же именем уже была и не обновлялась. Теперь: файл моложе StableAge не
+// трогаем, файл с неполной последней записью ждём до IncompleteWait, а если копия уже есть, но
+// короче файла кольца — заменяем её полной.
 package ring
 
 import (
@@ -30,11 +37,19 @@ import (
 // Prefix — начало имени копии; по нему же чистка узнаёт свои файлы и не трогает чужие.
 const Prefix = "ring_"
 
+// StableAge — файл кольца, изменённый позже этого, регистратор, возможно, ещё пишет.
+const StableAge = 20 * time.Second
+
+// IncompleteWait — сколько ждать, пока недописанный файл (неполная последняя запись) допишется;
+// дольше — копируем как есть: значит, регистратор так и оставил.
+const IncompleteWait = 5 * time.Minute
+
 // Capture — захват одной папки-кольца src в папку dst.
 type Capture struct {
 	Src, Dst string
-	Op       string         // операция для имени копии: OP4
-	Loc      *time.Location // пояс времени в имени копии (как у других регистраторов — заводское)
+	Op       string           // операция для имени копии: OP4
+	Loc      *time.Location   // пояс времени в имени копии (как у других регистраторов — заводское)
+	Now      func() time.Time // часы; nil — time.Now (подменяются в тестах)
 
 	seen map[seenKey]bool
 }
@@ -47,6 +62,8 @@ type seenKey struct {
 // Result — итог прохода.
 type Result struct {
 	New, Seen int      // скопировано новых; уже были
+	Updated   int      // копия была короче (снята с недописанного файла) — заменена полной
+	Young     int      // ещё пишутся — в следующий проход
 	Errors    []string // файлы, которые не прочитались
 }
 
@@ -90,7 +107,9 @@ func (c *Capture) Run() (Result, error) {
 	type cand struct {
 		name string
 		key  seenKey
+		mod  time.Time
 	}
+	now := c.now()
 	var cs []cand
 	for _, e := range ents {
 		if e.IsDir() || !IsRingName(e.Name()) || Skip(e.Name()) {
@@ -105,17 +124,26 @@ func (c *Capture) Run() (Result, error) {
 			res.Seen++
 			continue
 		}
-		cs = append(cs, cand{e.Name(), k})
+		if now.Sub(info.ModTime()) < StableAge {
+			res.Young++ // регистратор, возможно, ещё пишет: не помечаем виденным
+			continue
+		}
+		cs = append(cs, cand{e.Name(), k, info.ModTime()})
 	}
 	sort.Slice(cs, func(i, j int) bool { return cs[i].key.mod > cs[j].key.mod })
 	for _, x := range cs {
-		ok, err := c.copyOne(filepath.Join(c.Src, x.name), loc)
+		st, err := c.copyOne(filepath.Join(c.Src, x.name), loc, now.Sub(x.mod) < IncompleteWait)
 		switch {
+		case st == copyWriting:
+			res.Young++
+			continue // недописан: в следующий проход (не помечаем виденным)
 		case err != nil:
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", x.name, err))
 			continue // не помечаем виденным: попробуем ещё раз (если файл ещё в кольце)
-		case ok:
+		case st == copyNew:
 			res.New++
+		case st == copyUpdated:
+			res.Updated++
 		default:
 			res.Seen++
 		}
@@ -124,37 +152,63 @@ func (c *Capture) Run() (Result, error) {
 	return res, nil
 }
 
-// copyOne — прочитать файл кольца одним открытием и сохранить копию, если её ещё нет.
-// false без ошибки — такая копия уже есть (тот же цикл под другим именем или после перезапуска).
-func (c *Capture) copyOne(src string, loc *time.Location) (bool, error) {
+type copyState int
+
+const (
+	copySame    copyState = iota // такая копия уже есть (тот же цикл под другим именем или после перезапуска)
+	copyNew                      // скопирован новый цикл
+	copyUpdated                  // копия была короче — заменена полной
+	copyWriting                  // файл ещё дописывается — в следующий проход
+)
+
+// copyOne — прочитать файл кольца одним открытием и сохранить копию. wait — файл недавний:
+// если последняя запись неполная, он ещё дописывается, и копировать его рано.
+func (c *Capture) copyOne(src string, loc *time.Location, wait bool) (copyState, error) {
 	d, err := netio.ReadFile(src) // кольцо — на сетевой папке: с ограничением скорости
 	if err != nil {
-		return false, err
+		return copySame, err
 	}
 	start, err := shp.HeaderTime(d)
 	if err != nil {
-		return false, err
+		return copySame, err
+	}
+	if wait {
+		if f, err := shp.Parse(d); err == nil && f.Damage != nil && f.Damage.TailBytes > 0 {
+			return copyWriting, nil
+		}
 	}
 	dst := Path(c.Dst, c.Op, start, loc)
-	if _, err := os.Stat(dst); err == nil {
-		return false, nil
+	state := copyNew
+	if st, err := os.Stat(dst); err == nil {
+		if st.Size() >= int64(len(d)) {
+			return copySame, nil
+		}
+		state = copyUpdated // копию сняли с недописанного файла — заменяем полной
 	}
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return false, err
+		return copySame, err
 	}
 	tmp := dst + ".tmp"
 	if err := os.WriteFile(tmp, d, 0o644); err != nil {
 		os.Remove(tmp)
-		return false, err
+		return copySame, err
 	}
 	// время изменения копии — когда скопировали (не как в кольце): по нему чистка считает срок
 	// хранения, иначе давно записанное кольцо (регистратор стоял) удалилось бы сразу после копии,
 	// раньше, чем по нему посчитают признаки и отберут в архив
-	if err := os.Rename(tmp, dst); err != nil {
+	if err := os.Rename(tmp, dst); err != nil { // на Windows Rename заменяет существующий файл
 		os.Remove(tmp)
-		return false, err
+		return copySame, err
 	}
-	return true, nil
+	return state, nil
+}
+
+// now — часы прохода (в тестах подменяются).
+func (c *Capture) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
 }
 
 // Prune — удалить копии, сделанные раньше, чем keep назад (по времени изменения копии — это время
