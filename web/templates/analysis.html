@@ -304,8 +304,9 @@
                         <b>{{.CyclesText}}</b> <span class="muted small">({{printf "%.1f" .Pct}}% рабочих) ·
                             {{.First}}{{if ne .First .Last}} — {{.Last}}{{end}}</span>
                         {{if .Chatter}}<span class="tag st-warn">дребезг</span>{{end}}
-                        {{with .Open}}<a class="small" href="/?open={{.}}" target="_blank">последний такой
-                            цикл</a>{{end}}
+                        {{if .Open}}<a class="small" href="/?open={{.Open}}{{range .Feats}}&amp;feat={{.}}{{end}}"
+                            target="_blank">последний
+                            такой цикл</a>{{end}}
                         <ul class="small">{{range .Signals}}<li>{{.Name}}: обычно {{.Usual}}, было {{.Other}}</li>
                             {{end}}
                             {{with .More}}<li class="muted">и ещё {{.}} в тех же циклах</li>{{end}}</ul>

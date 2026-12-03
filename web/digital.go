@@ -14,17 +14,19 @@ const (
 	digMaxFindings = 15 // находок на странице «Анализ»
 	digMaxSignals  = 6  // сигналов в одной находке (остальные — «и ещё N»)
 	digReportMax   = 5  // находок по машине в отчёте
+	digMaxLinked   = 12 // сигналов находки в ссылке на цикл
 )
 
 type digSig struct{ Name, Usual, Other string }
 
 type digView struct {
-	Cycles      int     // в скольких рабочих циклах (или циклах периода — в отчёте)
-	CyclesText  string  // «4 цикла»
-	Pct         float64 // доля от рабочих циклов, %
-	Chatter     bool    // дребезг: на 5 и больше включений сверх обычного
-	First, Last string  // когда впервые и в последний раз
-	Open        string  // последний такой цикл — открыть
+	Cycles      int      // в скольких рабочих циклах (или циклах периода — в отчёте)
+	CyclesText  string   // «4 цикла»
+	Pct         float64  // доля от рабочих циклов, %
+	Chatter     bool     // дребезг: на 5 и больше включений сверх обычного
+	First, Last string   // когда впервые и в последний раз
+	Open        string   // последний такой цикл — открыть
+	Feats       []string // признаки сигналов находки — в ссылку: на странице цикла они сверху и выделены
 	Signals     []digSig
 	More        int // сигналов сверх показанных
 }
@@ -64,6 +66,9 @@ func (s *Server) digViews(res *analyze.Result, inPeriod func(time.Time) bool, li
 			Open: s.relData(P.File[last])}
 		for k, is := range f.Issues {
 			v.Chatter = v.Chatter || is.Chatter
+			if k < digMaxLinked {
+				v.Feats = append(v.Feats, is.Feature)
+			}
 			if k < digMaxSignals {
 				v.Signals = append(v.Signals, digSig{s.digName(is.Feature), analyze.Times(is.Usual), is.Other()})
 			}

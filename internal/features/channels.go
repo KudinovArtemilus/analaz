@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -101,7 +102,26 @@ var (
 	reDrain = regexp.MustCompile(`^casedrain_md([1-6])_(mean|p95)$`)
 	reCyl   = regexp.MustCompile(`^(CCyl|LCyl)(Left|Right)_(posdev_rms|posdev_absmax|force_absmax|speed_absmax)$`)
 	reRaw   = regexp.MustCompile(`^a(\d{3})_(.+)__[a-z]+$`)
+	reDigF  = regexp.MustCompile(`^d(\d{3})_(.+)__[a-z]+$`)
 )
+
+// DigIndexes — номера дискретных каналов файла для признаков d014_<имя>__rises / __on
+// (без повторов, в порядке признаков). Имя сверяется: у файла с другим набором битов
+// чужой сигнал не подсветится. Остальные признаки пропускаются.
+func DigIndexes(f *shp.File, feats []string) []int {
+	var out []int
+	for _, ft := range feats {
+		m := reDigF.FindStringSubmatch(ft)
+		if m == nil {
+			continue
+		}
+		j, _ := strconv.Atoi(m[1])
+		if j < len(f.DigNames) && safe(f.DigNames[j]) == m[2] && !slices.Contains(out, j) {
+			out = append(out, j)
+		}
+	}
+	return out
+}
 
 // cutAny — feature = prefix + одно из окончаний.
 func cutAny(feature, prefix string, ends ...string) bool {

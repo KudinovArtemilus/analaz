@@ -59,6 +59,7 @@ const (
 	SignalNoSignal                   // всё время ровно 0 — значение подставлено, а не измерено
 	SignalFaulty                     // часть значений — мусор (NaN, Inf, |x| ≥ 1e12)
 	SignalEmpty                      // нет ни одного нормального значения
+	SignalAbsent                     // канала нет у этой машины (у пресса 5 — насосы 4–6): не неисправность
 )
 
 // Signal — оценка канала за цикл.
@@ -92,6 +93,8 @@ func (s Signal) Label() string {
 		return fmt.Sprintf("сбои: %.1f%% значений", s.BadPct)
 	case SignalEmpty:
 		return "нет данных: только сбойные значения"
+	case SignalAbsent:
+		return "нет у этой машины"
 	}
 	return ""
 }
@@ -101,7 +104,7 @@ func (s Signal) Class() string {
 	switch {
 	case s.Problem():
 		return "sig-problem"
-	case s.Kind == SignalConst || s.Kind == SignalNoSignal:
+	case s.Kind == SignalConst || s.Kind == SignalNoSignal || s.Kind == SignalAbsent:
 		return "sig-const"
 	}
 	return ""

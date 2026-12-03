@@ -436,6 +436,8 @@ type digitalJSON struct {
 	Index int          `json:"index"`
 	Name  string       `json:"name"`
 	On    [][2]float64 `json:"on"`
+	Focus bool         `json:"focus,omitempty"` // пришли со страницы «Анализ» за этим сигналом
+	Rises int          `json:"rises"`           // включений за цикл (фронтов 0→1)
 }
 
 // digital — дискретные сигналы цикла, которые в этом цикле ПЕРЕКЛЮЧАЛИСЬ.
@@ -450,17 +452,49 @@ func (s *Server) digital(w http.ResponseWriter, r *http.Request) {
 	}
 	times := f.Times()
 	step := f.Step().Seconds()
+	// &feat=d014_…__rises — сигналы из находки «Дискретные сигналы: не как обычно»: они идут
+	// первыми и показываются, даже если в этом цикле не включались ни разу (это и есть находка)
+	var feats []string
+	for _, v := range r.URL.Query()["feat"] {
+		feats = append(feats, strings.Split(v, ",")...)
+	}
+	focus := features.DigIndexes(f, feats)
 	out := []digitalJSON{}
+	for _, j := range focus {
+		on := onIntervals(f.Dig[j], times, step)
+		if on == nil && len(f.Dig[j]) > 0 && f.Dig[j][0] { // весь цикл включён — одна полоса
+			on = [][2]float64{{0, times[len(times)-1] + step}}
+		}
+		out = append(out, digitalJSON{Index: j, Name: s.label(f.DigNames[j]), On: nonNilOn(on), Focus: true, Rises: rises(f.Dig[j])})
+	}
 	for j, name := range f.DigNames {
-		if j == 0 || spare.MatchString(name) { // бит 0 — служебный, как в Python
+		if j == 0 || spare.MatchString(name) || slices.Contains(focus, j) { // бит 0 — служебный, как в Python
 			continue
 		}
 		if on := onIntervals(f.Dig[j], times, step); on != nil {
-			out = append(out, digitalJSON{Index: j, Name: s.label(name), On: on})
+			out = append(out, digitalJSON{Index: j, Name: s.label(name), On: on, Rises: rises(f.Dig[j])})
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(out)
+}
+
+// rises — включений за цикл: фронты 0→1 (так же, как признак __rises в таблице).
+func rises(bits []bool) int {
+	n := 0
+	for i := 1; i < len(bits); i++ {
+		if bits[i] && !bits[i-1] {
+			n++
+		}
+	}
+	return n
+}
+
+func nonNilOn(on [][2]float64) [][2]float64 {
+	if on == nil {
+		return [][2]float64{}
+	}
+	return on
 }
 
 // onIntervals — интервалы, где бит включён; nil, если бит за цикл не менялся.
@@ -590,7 +624,11 @@ func groupChannels(f *shp.File, checked []int, label func(string) string) ([]cha
 	var problems []channelItem
 	pos := map[string]int{}
 	sig := make([]Signal, len(f.AnaNames))
-	for j := range f.AnaNames {
+	for j, name := range f.AnaNames {
+		if f.Absent(name) { // у пресса 5 нет насосов 4–6: их ноль — не «нет сигнала», а «нет канала»
+			sig[j] = Signal{Kind: SignalAbsent}
+			continue
+		}
 		sig[j] = assessSignal(f.Ana[j])
 	}
 	markPeers(f.AnaNames, sig) // ноль подозрителен, только если однотипные каналы живы

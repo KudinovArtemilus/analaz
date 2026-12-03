@@ -122,3 +122,14 @@ func TestPairsMatchSources(t *testing.T) {
 		}
 	}
 }
+
+func TestDigIndexes(t *testing.T) {
+	f, err := shp.Parse(shp.Synthetic([]string{"Y0", "slide down", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7"}, []string{"hp"}, 10, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := DigIndexes(f, []string{"d001_slide_down__rises", "a000_hp__max", "d001_slide_down__on", "d003_Y9__rises", "d007_Y7__rises", "d099_Y7__rises"})
+	if !slices.Equal(got, []int{1, 7}) {
+		t.Errorf("DigIndexes = %v, ждали [1 7]: чужое имя и номер вне файла пропускаются, повтор — один раз", got)
+	}
+}

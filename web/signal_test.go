@@ -3,6 +3,8 @@ package web
 import (
 	"math"
 	"testing"
+
+	"github.com/KudinovArtemilus/press-go/internal/shp"
 )
 
 func TestAssessSignal(t *testing.T) {
@@ -44,5 +46,39 @@ func TestPeers(t *testing.T) {
 	}
 	if sig[3].Problem() || sig[4].Problem() {
 		t.Error("ноль у всех однотипных — это неиспользуемые каналы, а не неисправность")
+	}
+}
+
+// Пресс 5: насосов 4–6 у него нет — их ровный ноль не «нет сигнала», а «нет у этой машины»,
+// и в «Проблемы сигнала» они не попадают. Насос 1.1 с нулём на фоне живого 2.1 — по-прежнему проблема.
+func TestGroupChannelsAbsent(t *testing.T) {
+	names := []string{"slide: RV2 accu pressure[bar]", "slide total force [kN]", "Pump 1.1 setPivoting",
+		"Pump 2.1 setPivoting", "Pump 4.1 setPivoting"}
+	fn := func(ch int, x float64) float64 {
+		switch ch {
+		case 0:
+			return 220
+		case 1, 3:
+			return 1000 * x
+		}
+		return 0 // 1.1 — мёртвый, 4.1 — его у пресса 5 нет
+	}
+	f, err := shp.Parse(shp.SyntheticSignals([]string{"Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7", "Y8"}, names, fn, 2, 20))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.IsPress5() {
+		t.Fatal("файл не узнан как пресс 5")
+	}
+	_, problems := groupChannels(f, nil, func(s string) string { return s })
+	if len(problems) != 1 || problems[0].Name != "Pump 1.1 setPivoting" {
+		var got []string
+		for _, p := range problems {
+			got = append(got, p.Name+": "+p.Signal.Label())
+		}
+		t.Errorf("проблемы: %v, ждали только Pump 1.1", got)
+	}
+	if s := (Signal{Kind: SignalAbsent}); s.Problem() || s.Label() != "нет у этой машины" || s.Class() != "sig-const" {
+		t.Errorf("отсутствующий канал: %v %q %q", s.Problem(), s.Label(), s.Class())
 	}
 }

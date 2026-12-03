@@ -42,6 +42,8 @@ interface Digital {
   index: number;
   name: string;
   on: [number, number][];
+  focus?: boolean; // сигнал из находки «Дискретные сигналы: не как обычно» на странице «Анализ»
+  rises: number;   // включений за цикл
 }
 
 // Панель — один график: один канал или пара «задание / факт».
@@ -232,7 +234,8 @@ async function render(box: HTMLElement): Promise<void> {
 }
 
 async function loadDigital(box: HTMLElement): Promise<Digital[]> {
-  const res = await fetch(`/api/digital?${new URLSearchParams({ f: box.dataset.file ?? "" })}`);
+  // feat — сигналы, за которыми пришли со страницы «Анализ»: сервер ставит их первыми
+  const res = await fetch(`/api/digital?${new URLSearchParams({ f: box.dataset.file ?? "", feat: box.dataset.feat ?? "" })}`);
   if (!res.ok) throw new Error(await res.text());
   return (await res.json()) as Digital[];
 }
@@ -248,13 +251,23 @@ function digitalPanel(
   const wrap = document.createElement("details");
   wrap.className = "dig";
   wrap.open = true;
-  wrap.innerHTML = `<summary>Дискретные сигналы <span class="muted">${dig.length} переключались в цикле</span></summary>` +
+  const focus = dig.filter((d) => d.focus);
+  const nSwitch = dig.filter((d) => d.on.length > 0 && !d.focus).length + focus.filter((d) => d.rises > 0).length;
+  wrap.innerHTML = `<summary>Дискретные сигналы <span class="muted">${nSwitch} переключались в цикле</span></summary>` +
+    (focus.length
+      ? `<div class="dig-focus small"><b>Из «Анализа» — не как обычно:</b> ` +
+      focus.map((d) => `${esc(d.name)} — в этом цикле ${times(d.rises)}`).join("; ") +
+      `. Эти строки сверху, выделены.</div>`
+      : "") +
     `<div class="dig-now muted small">наведите курсор на график — здесь будет, что включено в этот момент</div>`;
   const now = wrap.querySelector<HTMLElement>(".dig-now")!;
   const holder = document.createElement("div");
   holder.className = "plot";
   wrap.appendChild(holder);
   box.appendChild(wrap);
+
+  // пришли со страницы «Анализ» за дискретными сигналами — сразу к ним, они внизу страницы
+  if (focus.length) requestAnimationFrame(() => wrap.scrollIntoView({ behavior: "smooth", block: "start" }));
 
   const n = dig.length;
   const rowY = (k: number) => n - 1 - k; // первая строка — сверху
@@ -270,9 +283,15 @@ function digitalPanel(
         ctx.beginPath();
         ctx.rect(left, u.bbox.top, w, u.bbox.height);
         ctx.clip(); // при зуме полосы не вылезают за край
-        ctx.fillStyle = c.lines[0];
         dig.forEach((d, k) => {
           const y = u.valToPos(rowY(k), "y", true) - h * 0.35;
+          if (d.focus) { // строка сигнала из «Анализа»: фон на всю ширину — видно и пустую (ни разу)
+            ctx.globalAlpha = 0.12;
+            ctx.fillStyle = c.danger;
+            ctx.fillRect(left, u.valToPos(rowY(k), "y", true) - h / 2, w, h);
+            ctx.globalAlpha = 1;
+          }
+          ctx.fillStyle = d.focus ? c.danger : c.lines[0];
           for (const [t0, t1] of d.on) {
             const x0 = u.valToPos(t0, "x", true), x1 = u.valToPos(t1, "x", true);
             if (x1 < left || x0 > left + w) continue;
@@ -315,7 +334,10 @@ function digitalPanel(
         size: gutter,
         font: "10px system-ui, sans-serif",
         splits: () => dig.map((_d, k) => rowY(k)),
-        values: (_u, vals) => vals.map((v) => short(dig[n - 1 - v]?.name ?? "")),
+        values: (_u, vals) => vals.map((v) => {
+          const d = dig[n - 1 - v];
+          return d ? (d.focus ? "▶ " : "") + short(d.name) : "";
+        }),
         grid: { stroke: c.grid, width: 1 },
       },
     ],
@@ -442,6 +464,14 @@ function palette(): Colors {
 }
 
 // short — подпись строки помещается в левое поле; полное имя — в строке «что включено».
+// times — «ни разу», «1 раз», «2 раза», «5 раз».
+function times(n: number): string {
+  if (n === 0) return "ни разу";
+  const m10 = n % 10, m100 = n % 100;
+  const w = m100 >= 11 && m100 <= 14 ? "раз" : m10 === 1 ? "раз" : m10 >= 2 && m10 <= 4 ? "раза" : "раз";
+  return `${n} ${w}`;
+}
+
 function short(s: string): string {
   return s.length > 30 ? s.slice(0, 29) + "…" : s;
 }
